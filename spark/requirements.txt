@@ -1,0 +1,5 @@
+pyspark==3.3.2
+pandas
+sqlalchemy
+psycopg2-binary
+# Kafka support for Spark Structured Streaming (included in Spark, but ensure compatibility)
