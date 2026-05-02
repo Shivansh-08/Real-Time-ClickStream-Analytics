@@ -63,13 +63,15 @@ services:
     restart: unless-stopped
     environment:
       - CLUSTER_NAME=clickstream
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:8020
+      - HDFS_CONF_dfs_replication=1
     ports:
-      - "9870:9870"
-      - "9000:9000"
+      - "9870:50070"
+      - "9000:8020"
     volumes:
       - hdfs-namenode:/hadoop/dfs/name
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:9870 || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:50070 || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -81,13 +83,15 @@ services:
     depends_on:
       - namenode
     environment:
-      - SERVICE_PRECONDITION=namenode:9870
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:8020
+      - HDFS_CONF_dfs_replication=1
+      - SERVICE_PRECONDITION=namenode:50070
     ports:
-      - "9864:9864"
+      - "9864:50075"
     volumes:
       - hdfs-datanode:/hadoop/dfs/data
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:9864 || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:50075 || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -126,14 +130,8 @@ services:
       datanode:
         condition: service_healthy
     volumes:
-      - ../infra/hdfs_setup.sh:/hdfs_setup.sh
-    command: >
-      sh -c "
-        sleep 10 &&
-        hdfs dfs -mkdir -p /clickstream/raw_events || true &&
-        hdfs dfs -chmod 777 /clickstream/raw_events || true &&
-        echo 'HDFS directories created'
-      "
+      - ../infra/init_hdfs.sh:/init_hdfs.sh
+    entrypoint: ["/bin/sh", "/init_hdfs.sh"]
     restart: "no"
 
   # Event generator
@@ -169,7 +167,7 @@ services:
       POSTGRES_DB: clickstream
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      HDFS_NAMENODE: hdfs://namenode:9000
+      HDFS_NAMENODE: hdfs://namenode:8020
       HDFS_ARCHIVE_PATH: /clickstream/raw_events
       SPARK_LOCAL_DIRS: /tmp/spark-local
       SPARK_CHECKPOINT_DIR: /tmp/spark-checkpoints

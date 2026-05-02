@@ -20,6 +20,22 @@ PG_USER = os.environ.get("POSTGRES_USER", "postgres")
 PG_PASS = os.environ.get("POSTGRES_PASSWORD", "postgres")
 
 CACHE_TTL = 5  # seconds for st.cache_data
+DISPLAY_TZ = "Asia/Kolkata"
+
+def show_local_time(df: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
+    if df is None or df.empty:
+        return df
+
+    out = df.copy()
+    for column in ("window_start", "window_end"):
+        if column in out.columns:
+            converted = pd.to_datetime(out[column], errors="coerce")
+            out[column] = (
+                converted.dt.tz_localize("UTC")
+                .dt.tz_convert(DISPLAY_TZ)
+                .dt.tz_localize(None)
+            )
+    return out
 
 def make_engine():
     password = urllib.parse.quote_plus(PG_PASS or "")
@@ -37,7 +53,7 @@ def read_table_sample(_engine, table_name: str, limit: int = 5) -> (Optional[pd.
                 return None, f"table '{table_name}' not found"
             q = text(f"SELECT * FROM {table_name} ORDER BY 1 DESC LIMIT :limit")
             df = pd.read_sql(q, conn, params={"limit": limit})
-            return df, None
+            return show_local_time(df), None
     except SQLAlchemyError as e:
         return None, f"DB error: {str(e).splitlines()[0]}"
     except Exception as e:
@@ -60,7 +76,7 @@ def read_table_time_range(_engine, table_name: str, time_column: str = "window_s
             df = pd.read_sql(q, conn)
             if not df.empty and time_column in df.columns:
                 df[time_column] = pd.to_datetime(df[time_column])
-            return df, None
+            return show_local_time(df), None
     except SQLAlchemyError as e:
         return None, f"DB error: {str(e).splitlines()[0]}"
     except Exception as e:
@@ -76,7 +92,7 @@ def read_table_all(_engine, table_name: str, limit: int = 1000) -> (Optional[pd.
                 return None, f"table '{table_name}' not found"
             q = text(f"SELECT * FROM {table_name} ORDER BY 1 DESC LIMIT :limit")
             df = pd.read_sql(q, conn, params={"limit": limit})
-            return df, None
+            return show_local_time(df), None
     except SQLAlchemyError as e:
         return None, f"DB error: {str(e).splitlines()[0]}"
     except Exception as e:
@@ -107,6 +123,7 @@ def run_db_diagnostics(engine):
                     except Exception:
                         col_names = []
                     sample_df = pd.DataFrame(sample, columns=col_names) if sample and col_names else pd.DataFrame(sample)
+                    sample_df = show_local_time(sample_df)
                     out["results"][tbl] = {"exists": True, "count": int(cnt), "sample": sample_df}
                 except Exception as e:
                     out["results"][tbl] = {"exists": False, "error": str(e).splitlines()[0]}
